@@ -1,0 +1,5 @@
+data/reviews.csv
+__pycache__/
+.pytest_cache/
+.env
+.venv/
