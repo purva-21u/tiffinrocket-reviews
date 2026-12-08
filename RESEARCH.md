@@ -28,9 +28,9 @@ I did not try an AI model (`llm.py`). It needs a model server and would cost tim
 
 | Method | Theme accuracy | Sentiment accuracy | Predict time per 1,000 reviews | Money per 1,000 |
 | ------ | -------------- | ------------------ | ------------------------------ | --------------- |
-| Keyword rules | 0.533 | 0.500 | ~9 ms | ₹0 |
-| Naive Bayes | **0.802** | **0.860** | ~32 ms | ₹0 |
-| Hybrid (submitted) | 0.795 | 0.810 | ~132 ms | ₹0 |
+| Keyword rules | 0.533 | 0.500 | ~23 ms | ₹0 |
+| Naive Bayes | **0.802** | **0.860** | ~83 ms | ₹0 |
+| Hybrid (submitted) | 0.795 | 0.810 | ~354 ms | ₹0 |
 
 Training takes about 5 ms (it runs when the package is first used). Differences of about 1 point are within noise at this
 sample size (600 reviews), so I treat NB and the Hybrid as equal on theme.

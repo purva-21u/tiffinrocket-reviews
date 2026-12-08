@@ -111,4 +111,50 @@ Working code you understand beats clever code you can't explain. Good luck.
 
 ## Your notes
 
-_Write here._
+**Author:** Purva (ugalepurva21@gmail.com)
+
+### How to run
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate                              # Windows (Mac/Linux: source .venv/bin/activate)
+pip install -r requirements.txt
+python data/generate.py --me ugalepurva21@gmail.com   # makes data/reviews.csv
+python -m pytest                                      # 8 tests, all pass
+python print_weekly_reports.py                        # top 3 problems for each week
+python eval_models.py                                 # the comparison in RESEARCH.md
+```
+
+The code uses only the Python standard library (no extra packages), and no AI model or API key.
+
+### What I built
+
+`reviews/classifier.py` has a hybrid classifier: a Naive Bayes model trained on the 600 labelled reviews, plus
+keyword rules for the first complaint, Hinglish, typos ("portiooon"), sarcasm ("great, only 90 minutes late") and
+neutral phrases ("it was ok"). `weekly_report` counts only negative reviews in the 7-day window, never `other`,
+and breaks ties alphabetically, as the docstring says.
+
+### What was hard
+
+- **Two problems in one review.** The theme is the first and main complaint, so the rules pick the keyword that
+  appears earliest in the text.
+- **Sarcasm.** "great, only 90 minutes late" has a positive word but is negative. A few sarcasm patterns override
+  the sentiment. This covers only fixed phrases.
+- **Words that appear in praise too.** "rider", "app" and "uninstalling" also show up in reviews that are really `other`
+  (for example a hair in the food), which is my main source of errors.
+- **Honest measuring.** My first test used a single split without shuffling. I changed to 5-fold cross-validation
+  (see RESEARCH.md): theme 0.795, sentiment 0.81 for the hybrid. Plain Naive Bayes scores 0.802 and 0.860, so my
+  rules did not make it more accurate. I kept them because of the README rules on sarcasm and first complaint.
+
+### What I would improve
+
+- Remove the rule words that override Naive Bayes wrongly, then re-run `eval_models.py`.
+- Use the 868 unlabelled reviews (label them with the model, keep the confident ones, retrain).
+- Try logistic regression with TF-IDF, and measure sarcasm separately.
+- Save the trained model in a file, so the code does not need `data/reviews.csv` when it starts.
+
+### How I used AI tools
+
+I used an AI assistant (Claude) while working on this. It reviewed my code and tests, wrote the cross-validation
+script, the weekly report script, the RESEARCH.md write-up and these notes, and it helped me use Git and GitHub.
+I ran everything myself, checked the numbers, and I can explain the code in the next round.

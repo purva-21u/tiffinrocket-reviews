@@ -1,13 +1,13 @@
-﻿import math, re, time
-from collections import Counter, defaultdict
-from reviews import load_reviews
+"""Compare keyword rules, Naive Bayes and the submitted hybrid with 5-fold cross-validation.
 
-rows = [r for r in load_reviews() if r["theme"] and r["sentiment"]]
-split = int(len(rows) * 0.8)
-tr, te = rows[:split], rows[split:]
+    python eval_models.py
 
-def tok(s):
-    return re.findall(r"[a-z0-9]+", s.lower())
+Same numbers as RESEARCH.md. Needs data/reviews.csv (python data/generate.py --me <email>).
+"""
+import random
+import time
+
+import reviews.classifier as C
 
 RULES = [
     ("late_delivery", ["late", "delay", "slow", "90 min", "mins", "minute", "der"]),
@@ -17,52 +17,67 @@ RULES = [
     ("price", ["price", "expensive", "costly", "overpriced", "rs", "rupees", "tiny", "portion", "portiooon", "refund"]),
     ("app_issue", ["app", "crash", "crashed", "payment", "otp", "glitch", "login", "uninstalling"]),
 ]
-NEG = {"late","delay","cold","thanda","wrong","missing","rude","shouted","worst","bekaar","bad","terrible","uninstalling","refund","crash","crashed"}
-POS = {"love","loved","great","awesome","nice","good","accha","maza","best","recommended","yummy"}
+NEG = {"late", "delay", "cold", "thanda", "wrong", "missing", "rude", "shouted", "worst", "bekaar", "bad",
+       "terrible", "uninstalling", "refund", "crash", "crashed"}
+POS = {"love", "loved", "great", "awesome", "nice", "good", "accha", "maza", "best", "recommended", "yummy"}
+K = 5
 
-def rule_pred(text):
-    tl = text.lower()
-    th, best_i = "other", 999999
-    for k, kws in RULES:
-        for kw in kws:
-            idx = tl.find(kw)
-            if idx != -1 and idx < best_i:
-                best_i, th = idx, k
-    ns = sum(1 for w in NEG if w in tl)
-    ps = sum(1 for w in POS if w in tl)
-    sent = "negative" if ns > ps else ("positive" if ps > ns else "neutral")
-    return th, sent
 
-def fit_nb(data, key):
-    c_doc, c_tok, vocab = Counter(), defaultdict(Counter), set()
-    for r in data:
-        lbl = r[key]
-        c_doc[lbl] += 1
-        for w in tok(r["text"]):
-            c_tok[lbl][w] += 1
-            vocab.add(w)
-    return c_doc, c_tok, len(vocab)
+def rules_predict(text: str) -> dict:
+    low = text.lower()
+    theme, best = "other", 10**9
+    for name, words in RULES:
+        for w in words:
+            i = low.find(w)
+            if i != -1 and i < best:
+                best, theme = i, name
+    neg, pos = sum(w in low for w in NEG), sum(w in low for w in POS)
+    return {"theme": theme, "sentiment": "negative" if neg > pos else "positive" if pos > neg else "neutral"}
 
-def pred_nb(model, text):
-    c_doc, c_tok, vlen = model
-    tot = sum(c_doc.values())
-    ws = tok(text)
-    best_score, best_lbl = None, "other"
-    for c, cnt in c_doc.items():
-        denom = sum(c_tok[c].values()) + vlen
-        score = math.log(cnt / tot) + sum(math.log((c_tok[c][w] + 1) / denom) for w in ws)
-        if best_score is None or score > best_score:
-            best_score, best_lbl = score, c
-    return best_lbl
 
-m_th, m_se = fit_nb(tr, "theme"), fit_nb(tr, "sentiment")
-t0 = time.perf_counter()
-r_p = [rule_pred(r["text"]) for r in te]
-dt_r = time.perf_counter() - t0
-t0 = time.perf_counter()
-nb_p = [(pred_nb(m_th, r["text"]), pred_nb(m_se, r["text"])) for r in te]
-dt_nb = time.perf_counter() - t0
+def evaluate(make_predictor, rows):
+    """5-fold CV: each review is predicted by a model that never saw it."""
+    ok_theme = ok_sent = 0
+    spent = 0.0
+    for k in range(K):
+        test = rows[k::K]
+        train = [r for i, r in enumerate(rows) if i % K != k]
+        predict = make_predictor(train)
+        t0 = time.perf_counter()
+        for r in test:
+            p = predict(r["text"])
+            ok_theme += p["theme"] == r["theme"]
+            ok_sent += p["sentiment"] == r["sentiment"]
+        spent += time.perf_counter() - t0
+    n = len(rows)
+    return ok_theme / n, ok_sent / n, spent / n * 1_000_000   # ms per 1,000 reviews
 
-print(f"Total labelled: {len(rows)} | Val: {len(te)}")
-print(f"Rule -> Theme acc: {sum(a == r['theme'] for (a, _), r in zip(r_p, te)) / len(te):.3f} | Sent acc: {sum(b == r['sentiment'] for (_, b), r in zip(r_p, te)) / len(te):.3f} | ~ms/1000: {dt_r / len(te) * 1000000:.1f}")
-print(f"NB   -> Theme acc: {sum(a == r['theme'] for (a, _), r in zip(nb_p, te)) / len(te):.3f} | Sent acc: {sum(b == r['sentiment'] for (_, b), r in zip(nb_p, te)) / len(te):.3f} | ~ms/1000: {dt_nb / len(te) * 1000000:.1f}")
+
+def make_nb(train):
+    theme_m, sent_m = C._train_naive_bayes(train, "theme"), C._train_naive_bayes(train, "sentiment")
+    return lambda text: {"theme": C._predict_nb(theme_m, text, "other"),
+                         "sentiment": C._predict_nb(sent_m, text, "neutral")}
+
+
+def make_hybrid(train):
+    original = C.load_reviews
+    C.load_reviews = lambda *a, **k: train        # the hybrid trains on this fold only
+    try:
+        return C._HybridClassifier().predict_one
+    finally:
+        C.load_reviews = original
+
+
+def main() -> None:
+    rows = [r for r in C.load_reviews() if r["theme"] and r["sentiment"]]
+    random.seed(0)
+    random.shuffle(rows)
+    print(f"{len(rows)} labelled reviews, {K}-fold cross-validation")
+    for name, maker in [("Keyword rules", lambda train: rules_predict), ("Naive Bayes", make_nb),
+                        ("Hybrid", make_hybrid)]:
+        theme, sent, ms = evaluate(maker, rows)
+        print(f"{name:<14} theme {theme:.3f} | sentiment {sent:.3f} | ~{ms:.0f} ms per 1,000 reviews")
+
+
+if __name__ == "__main__":
+    main()
